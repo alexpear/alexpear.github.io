@@ -196,6 +196,62 @@ const MIN_ORBIT_BAND_RADIUS_PX = 25;
 // (see SpaceMap's screenOffset).
 const MAX_ORBIT_BAND_RADIUS_PX = 1e6;
 
+// Saturn's rings, drawn by renderSaturnRings as a single ellipse filled
+// with a radial gradient whose stops trace the rings' real structure - no
+// image to download, and just one SVG element to draw.
+//
+// The rings lie in Saturn's equatorial plane, tilted ~28 degrees to the
+// ecliptic. Flattened onto the ecliptic like everything else here (see
+// Thing.position), that circle becomes an ellipse: its short axis is
+// cos(28.05 deg) of its long one, and its long axis lies along the line
+// where the ring plane crosses the ecliptic, at ecliptic longitude ~169.5
+// degrees. Both are from Saturn's J2000 north pole (RA 40.589, Dec 83.537
+// degrees, per the IAU), which moves too slowly to matter here.
+const SATURN_RINGS_LONG_AXIS_LONGITUDE_DEG = 169.5;
+const SATURN_RINGS_AXIS_RATIO = Math.cos((28.05 * Math.PI) / 180);
+// The F ring's outer edge, the outermost ring drawn: the gradient's 100%.
+const SATURN_RINGS_OUTER_KM = 140400;
+// The D ring's inner edge, the innermost ring.
+const SATURN_RINGS_INNER_KM = 66900;
+// Smaller than this (the long axis' radius), the rings would be lost
+// behind Saturn's own marker (RADIUS_PX.planet).
+const MIN_SATURN_RINGS_RADIUS_PX = 10;
+const SATURN_RINGS_GRADIENT_ID = 'saturn-rings-gradient';
+// The rings' single color: kept uniform, with their structure shown by
+// opacity alone (see SATURN_RING_STOPS).
+const SATURN_RINGS_COLOR = '#c9b994';
+// The rings' brightness profile outward from Saturn's center, as [radius
+// in km, opacity] stops. Two stops at the same radius make a hard edge.
+// Approximates how they look in Cassini images, but dimmed so they don't
+// overpower the markers and labels on top of them: the faint D ring, the
+// dim, translucent C ring, the bright B ring, the dark Cassini Division,
+// the A ring with the narrow Encke Gap near its outer edge, and the thin F
+// ring past a clear gap.
+const SATURN_RING_STOPS: [number, number][] = [
+    [66900, 0],
+    [66900, 0.04], // D ring
+    [74500, 0.04],
+    [74500, 0.12], // C ring
+    [90000, 0.16],
+    [92000, 0.35], // B ring
+    [100000, 0.45],
+    [112000, 0.48],
+    [117500, 0.42],
+    [117500, 0.05], // Cassini Division
+    [122200, 0.05],
+    [122200, 0.32], // A ring
+    [133400, 0.3],
+    [133400, 0], // Encke Gap
+    [133700, 0],
+    [133700, 0.27],
+    [136800, 0.25],
+    [136800, 0],
+    [140000, 0],
+    [140000, 0.2], // F ring
+    [140400, 0.2],
+    [140400, 0],
+];
+
 // True for a Sol-orbiting body smaller than Mercury, and for anything
 // orbiting one (eg Charon), which would otherwise be left circling an empty
 // spot. A body with no known diameter (eg comet Pons-Brooks) counts as small.
@@ -1142,13 +1198,10 @@ export function SpaceMap({ config }: Props): JSX.Element {
             x: screenOffset.x + earthWorld.x * zoomMultiplier,
             y: screenOffset.y + earthWorld.y * zoomMultiplier,
         };
-        // The nearest and farthest the screen gets from Earth's center.
-        const nearestX = Math.max(0, Math.min(viewportSize.width, center.x));
-        const nearestY = Math.max(0, Math.min(viewportSize.height, center.y));
-        const nearest = Math.hypot(nearestX - center.x, nearestY - center.y);
-        const farthest = Math.hypot(
-            Math.max(center.x, viewportSize.width - center.x),
-            Math.max(center.y, viewportSize.height - center.y),
+        const { nearest, farthest } = screenDistanceRange(
+            center,
+            viewportSize.width,
+            viewportSize.height,
         );
         return EARTH_ORBIT_BANDS.flatMap(({ label, radiusKm }) => {
             const radiusPx = (radiusKm / KM_PER_AU) * pixelsPerAu;
@@ -1187,6 +1240,63 @@ export function SpaceMap({ config }: Props): JSX.Element {
         });
     }
 
+    // Saturn's rings (see SATURN_RING_STOPS), around its marker. Only drawn
+    // while big enough to see past that marker, and while some of them are
+    // on screen.
+    function renderSaturnRings(): JSX.Element | undefined {
+        const saturnAu = thingPositions.get('saturn');
+        if (!saturnAu || hiddenThingIds.has('saturn')) {
+            return undefined;
+        }
+        const radiusPx = (SATURN_RINGS_OUTER_KM / KM_PER_AU) * pixelsPerAu;
+        if (
+            radiusPx < MIN_SATURN_RINGS_RADIUS_PX ||
+            radiusPx > MAX_ORBIT_BAND_RADIUS_PX
+        ) {
+            return undefined;
+        }
+        const saturnWorld = thingWorldPoints.get('saturn')!;
+        const center = {
+            x: screenOffset.x + saturnWorld.x * zoomMultiplier,
+            y: screenOffset.y + saturnWorld.y * zoomMultiplier,
+        };
+        const { nearest, farthest } = screenDistanceRange(
+            center,
+            viewportSize.width,
+            viewportSize.height,
+        );
+        const innerRadiusPx =
+            (SATURN_RINGS_INNER_KM / KM_PER_AU) *
+            pixelsPerAu *
+            SATURN_RINGS_AXIS_RATIO;
+        if (nearest > radiusPx || farthest < innerRadiusPx) {
+            return undefined;
+        }
+        // The long axis' on-screen angle: the map's framing rotates (and
+        // flips y), so it's found by transforming a step along it.
+        const longitudeRad =
+            (SATURN_RINGS_LONG_AXIS_LONGITUDE_DEG * Math.PI) / 180;
+        const axisEnd = toWorld({
+            x: saturnAu.x + Math.cos(longitudeRad),
+            y: saturnAu.y + Math.sin(longitudeRad),
+        });
+        const angleDeg =
+            (Math.atan2(axisEnd.y - saturnWorld.y, axisEnd.x - saturnWorld.x) *
+                180) /
+            Math.PI;
+        return (
+            <ellipse
+                cx={center.x}
+                cy={center.y}
+                rx={radiusPx}
+                ry={radiusPx * SATURN_RINGS_AXIS_RATIO}
+                transform={`rotate(${angleDeg} ${center.x} ${center.y})`}
+                fill={`url(#${SATURN_RINGS_GRADIENT_ID})`}
+                pointerEvents="none"
+            />
+        );
+    }
+
     function renderOrbitPath(thing: Thing): JSX.Element {
         return (
             <OrbitPath
@@ -1221,6 +1331,9 @@ export function SpaceMap({ config }: Props): JSX.Element {
                 onPointerOver={handlePointerOver}
                 onPointerLeave={() => setHoveredThingId(undefined)}
             >
+                <defs>
+                    <SaturnRingsGradient />
+                </defs>
                 {visibleBaseLayer
                     .filter(
                         (thing) =>
@@ -1231,6 +1344,7 @@ export function SpaceMap({ config }: Props): JSX.Element {
                     .map(renderOrbitPath)}
                 {focusedExtras.map(renderOrbitPath)}
                 {renderEarthOrbitBands()}
+                {renderSaturnRings()}
                 {renderMarkers(visibleBaseLayer, isLabeled)}
                 {renderMarkers(focusedExtras, () => true)}
                 {renderMarkers(anchorLagrangePoints, () => true)}
@@ -1507,6 +1621,46 @@ function clipSegment(
     const end = tEnd === 1 ? b : { x: a.x + tEnd * dx, y: a.y + tEnd * dy };
     return [start, end, tEnd !== 1];
 }
+
+// The nearest and farthest the screen's area gets from screen point
+// `center` (which may be off screen) - for skipping a ring around it that
+// lies entirely off screen, or entirely surrounds it.
+function screenDistanceRange(
+    center: Point2D,
+    viewportWidth: number,
+    viewportHeight: number,
+): { nearest: number; farthest: number } {
+    const nearestX = Math.max(0, Math.min(viewportWidth, center.x));
+    const nearestY = Math.max(0, Math.min(viewportHeight, center.y));
+    return {
+        nearest: Math.hypot(nearestX - center.x, nearestY - center.y),
+        farthest: Math.hypot(
+            Math.max(center.x, viewportWidth - center.x),
+            Math.max(center.y, viewportHeight - center.y),
+        ),
+    };
+}
+
+// SATURN_RING_STOPS as an SVG gradient, for renderSaturnRings' ellipse.
+// In the default objectBoundingBox units, 100% is the ellipse's own edge
+// along each axis, so it stretches to the ellipse's flattened shape.
+// Memoized: its stops never change, so it's never re-rendered.
+const SaturnRingsGradient = React.memo(
+    function SaturnRingsGradient(): JSX.Element {
+        return (
+            <radialGradient id={SATURN_RINGS_GRADIENT_ID}>
+                {SATURN_RING_STOPS.map(([radiusKm, opacity], index) => (
+                    <stop
+                        key={index}
+                        offset={radiusKm / SATURN_RINGS_OUTER_KM}
+                        stopColor={SATURN_RINGS_COLOR}
+                        stopOpacity={opacity}
+                    />
+                ))}
+            </radialGradient>
+        );
+    },
+);
 
 // Sub-pixel precision finer than this is invisible, and rounding keeps the
 // path strings short.
