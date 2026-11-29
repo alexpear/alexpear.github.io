@@ -5,14 +5,11 @@ import {
     MenuLayout,
     MenuPane,
     closeButtonStyle,
+    describeThing,
     headerStyle,
     placeholderStyle,
     swatchStyle,
 } from './ThingMenu';
-
-// Semi-major axis beyond which a Sol-orbiting minor body is described as a
-// Trans-Neptunian object rather than an asteroid: Neptune's own, roughly.
-const TNO_MIN_SEMI_MAJOR_AXIS_AU = 30;
 
 interface Props {
     results: SearchResult[];
@@ -99,35 +96,6 @@ export function SearchResults({
             )}
         </MenuPane>
     );
-}
-
-// A few words on what a Thing is, to tell apart similar names (eg the
-// asteroid Ganymed from Jupiter's moon Ganymede).
-function describeThing(thing: Thing): string {
-    switch (thing.kind) {
-        case 'star':
-            return 'Star';
-        case 'planet':
-            return 'Planet';
-        case 'moon': {
-            const parent = Thing.byID(thing.parentID);
-            return parent ? `Moon of ${parent.name}` : 'Moon';
-        }
-        case 'asteroid':
-            return (thing.semiMajorAxisAu ?? 0) > TNO_MIN_SEMI_MAJOR_AXIS_AU
-                ? 'Trans-Neptunian object'
-                : 'Asteroid';
-        case 'comet':
-            return 'Comet';
-        case 'spacecraft': {
-            const parent = Thing.byID(thing.parentID);
-            return parent && parent.kind !== 'star'
-                ? `Spacecraft orbiting ${parent.name}`
-                : 'Spacecraft';
-        }
-        case 'lagrangePoint':
-            return 'Lagrange point';
-    }
 }
 
 const titleStyle: React.CSSProperties = {

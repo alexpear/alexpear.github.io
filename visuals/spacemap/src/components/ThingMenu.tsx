@@ -116,6 +116,7 @@ export function ThingMenu({
     // Earth.
     const fields: [string, string][] = [];
 
+    fields.push(['Type', describeThing(thing)]);
     fields.push(['Distance from Sol', formatAu(distanceFromSolAu)]);
 
     if (distanceFromSolAu < 0.0001) {
@@ -229,6 +230,40 @@ export function ThingMenu({
             )}
         </MenuPane>
     );
+}
+
+// Semi-major axis beyond which a Sol-orbiting minor body is described as a
+// Trans-Neptunian object rather than an asteroid: Neptune's own, roughly.
+const TNO_MIN_SEMI_MAJOR_AXIS_AU = 30;
+
+// A few words on what a Thing is: the menu's Type field, and each search
+// result's subtitle, where it tells apart similar names (eg the asteroid
+// Ganymed from Jupiter's moon Ganymede).
+export function describeThing(thing: Thing): string {
+    switch (thing.kind) {
+        case 'star':
+            return 'Star';
+        case 'planet':
+            return 'Planet';
+        case 'moon': {
+            const parent = Thing.byID(thing.parentID);
+            return parent ? `Moon of ${parent.name}` : 'Moon';
+        }
+        case 'asteroid':
+            return (thing.semiMajorAxisAu ?? 0) > TNO_MIN_SEMI_MAJOR_AXIS_AU
+                ? 'Trans-Neptunian object'
+                : 'Asteroid';
+        case 'comet':
+            return 'Comet';
+        case 'spacecraft': {
+            const parent = Thing.byID(thing.parentID);
+            return parent && parent.kind !== 'star'
+                ? `Spacecraft orbiting ${parent.name}`
+                : 'Spacecraft';
+        }
+        case 'lagrangePoint':
+            return 'Lagrange point';
+    }
 }
 
 function formatAu(au: number): string {
