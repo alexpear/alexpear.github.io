@@ -252,9 +252,13 @@ export function ThingMenu({
     );
 }
 
-// Semi-major axis beyond which a Sol-orbiting minor body is described as a
-// Trans-Neptunian object rather than an asteroid: Neptune's own, roughly.
+// Orbital period beyond which a Sol-orbiting minor body is described as a
+// Trans-Neptunian object rather than an asteroid: that of an orbit with
+// Neptune's semi-major axis (30 AU, roughly), by Kepler's third law. Period
+// rather than semi-major axis because every Thing has one - Pluto, whose
+// position comes from astronomy-engine, has no semiMajorAxisAu.
 const TNO_MIN_SEMI_MAJOR_AXIS_AU = 30;
+const TNO_MIN_ORBITAL_PERIOD_DAYS = TNO_MIN_SEMI_MAJOR_AXIS_AU ** 1.5 * 365.25;
 
 // A few words on what a Thing is: the menu's Type field, and each search
 // result's subtitle, where it tells apart similar names (eg the asteroid
@@ -270,7 +274,7 @@ export function describeThing(thing: Thing): string {
             return parent ? `Moon of ${parent.name}` : 'Moon';
         }
         case 'asteroid':
-            return (thing.semiMajorAxisAu ?? 0) > TNO_MIN_SEMI_MAJOR_AXIS_AU
+            return thing.orbitalPeriodDays > TNO_MIN_ORBITAL_PERIOD_DAYS
                 ? 'Trans-Neptunian object'
                 : 'Asteroid';
         case 'comet':
