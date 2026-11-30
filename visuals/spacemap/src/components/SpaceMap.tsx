@@ -272,6 +272,18 @@ function hasOnDemandOrbitLine(thing: Thing): boolean {
     return isSmallObject(thing);
 }
 
+// True for every small natural object (see isSmallObject) - eg an asteroid,
+// comet, or small moon. Like their orbit lines, these only get their name
+// drawn while selected or moused over, there being hundreds of them.
+// Spacecraft and Lagrange points keep their labels.
+function hasOnDemandLabel(thing: Thing): boolean {
+    return (
+        isSmallObject(thing) &&
+        thing.kind !== 'spacecraft' &&
+        thing.kind !== 'lagrangePoint'
+    );
+}
+
 interface Props {
     config: SpaceMapConfig;
 }
@@ -351,7 +363,7 @@ export function SpaceMap({ config }: Props): JSX.Element {
     >(undefined);
     const [showSmallObjects, setShowSmallObjects] = React.useState(true);
     // The Thing whose marker/label the mouse is over, if any. See
-    // hasOnDemandOrbitLine.
+    // hasOnDemandOrbitLine and hasOnDemandLabel.
     const [hoveredThingId, setHoveredThingId] = React.useState<
         string | undefined
     >(undefined);
@@ -572,11 +584,18 @@ export function SpaceMap({ config }: Props): JSX.Element {
     );
 
     // Whether a Thing's name is drawn next to its marker: always, except
-    // for a base-layer Thing that isn't in the focus list.
+    // for a base-layer Thing that isn't in the focus list, and for a small
+    // natural object (see hasOnDemandLabel) that an embedding page didn't
+    // ask for by name via ?focus=. Those still get their label while
+    // selected or moused over (see renderMarkers), but don't claim room
+    // for it in the overlap check - so mousing over one doesn't hide its
+    // neighbors.
     const isLabeled = React.useCallback(
         (thing: Thing) =>
-            focusIdSet.has(thing.id) || !baseLayerIdSet.has(thing.id),
-        [focusIdSet, baseLayerIdSet],
+            !baseLayerIdSet.has(thing.id) ||
+            (focusIdSet.has(thing.id) &&
+                (config.focusFromUrl || !hasOnDemandLabel(thing))),
+        [focusIdSet, baseLayerIdSet, config.focusFromUrl],
     );
 
     const menuLayout = computeMenuLayout(
@@ -1257,7 +1276,10 @@ export function SpaceMap({ config }: Props): JSX.Element {
                     screenPoint={screenPoint}
                     radius={radius}
                     showLabel={
-                        showLabel(thing) && !hiddenLabelIds.has(thing.id)
+                        (showLabel(thing) && !hiddenLabelIds.has(thing.id)) ||
+                        (hasOnDemandLabel(thing) &&
+                            (thing.id === selectedThingId ||
+                                thing.id === hoveredThingId))
                     }
                     selected={thing.id === selectedThingId}
                 />,
