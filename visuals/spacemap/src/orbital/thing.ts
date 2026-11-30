@@ -70,6 +70,14 @@ export interface OrbitLine {
 // Both exact by definition (IAU 2012 for the AU; SI for c), so their
 // ratio - ~499.005 s, light's travel time across 1 AU - is too.
 export const KM_PER_AU = 149_597_870.7;
+// Low Earth orbit's ceiling, as a radius from Earth's center: its mean
+// radius plus 2,000 km up, as in SpaceMap's EARTH_ORBIT_BANDS. A spacecraft
+// whose current orbit stays below this is drawn in an evenly spaced slot
+// instead of where it really is - see lowEarthOrbitSlotOffset().
+const LOW_EARTH_ORBIT_MAX_RADIUS_KM = 6371 + 2000;
+// How fast those evenly spaced slots circle Earth together: about the
+// ISS's period, typical of low Earth orbit.
+const LOW_EARTH_ORBIT_SLOTS_PERIOD_DAYS = 0.0645;
 const LIGHTSPEED_KM_PER_S = 299_792.458;
 const LIGHT_SECONDS_PER_AU = KM_PER_AU / LIGHTSPEED_KM_PER_S;
 
@@ -132,6 +140,17 @@ interface KeplerOrbit {
     epochAngleDeg?: number;
     orbitalPeriodDays?: number;
     retrograde?: boolean;
+}
+
+// Whether `phase` is an orbit around Earth that stays in low Earth orbit
+// (see LOW_EARTH_ORBIT_MAX_RADIUS_KM) all the way round, eg the ISS's.
+function isLowEarthOrbit(phase: SpacecraftPhase): boolean {
+    return (
+        phase.type === 'ellipse' &&
+        phase.parentID === 'earth' &&
+        phase.semiMajorAxisAu * (1 + phase.eccentricity) * KM_PER_AU <=
+            LOW_EARTH_ORBIT_MAX_RADIUS_KM
+    );
 }
 
 // A 'track' phase's position relative to its parent at `date`,
@@ -1539,15 +1558,55 @@ export class Thing {
                 z: parentPosition.z + offset.z,
             };
         }
-        const offset = this.keplerOffset(
-            phase,
-            new Date(`${phase.epoch}T00:00:00Z`),
-            date,
-        );
+        const offset = isLowEarthOrbit(phase)
+            ? this.lowEarthOrbitSlotOffset(phase, date)
+            : this.keplerOffset(
+                  phase,
+                  new Date(`${phase.epoch}T00:00:00Z`),
+                  date,
+              );
         return {
             x: parentPosition.x + offset.x,
             y: parentPosition.y + offset.y,
             z: parentPosition.z,
+        };
+    }
+
+    // A deliberate unrealism: low Earth orbit is too crowded to tell its
+    // spacecraft apart (many cluster within a few hundred km of each
+    // other), so instead of where it really is, each one present at `date`
+    // is drawn in its own evenly spaced slot around Earth - 360 / N degrees
+    // apart for N craft, in SPACECRAFT's order. The slots circle Earth
+    // together at a typical low-orbit rate (see
+    // LOW_EARTH_ORBIT_SLOTS_PERIOD_DAYS), so they still move as the date
+    // does. Altitudes stay real: each craft sits on its own orbit's ellipse
+    // at its slot's angle, ie on its drawn orbit line.
+    private lowEarthOrbitSlotOffset(phase: EllipsePhase, date: Date): Point2D {
+        const orbiters = Thing.MAIN_THINGS.filter((thing) => {
+            const thingPhase = thing.phaseAt(date);
+            return thingPhase !== undefined && isLowEarthOrbit(thingPhase);
+        });
+        const slot = Math.max(orbiters.indexOf(this), 0);
+        const daysSinceEpoch =
+            (date.getTime() - SIMPLE_ORBIT_EPOCH.getTime()) /
+            MILLISECONDS_PER_DAY;
+        const angleRad =
+            2 *
+            Math.PI *
+            (daysSinceEpoch / LOW_EARTH_ORBIT_SLOTS_PERIOD_DAYS +
+                slot / orbiters.length);
+        // The ellipse's radius at that angle (polar form, from the focus).
+        // Retrograde only flips the sign of the true anomaly, which cos()
+        // ignores.
+        const trueAnomalyRad =
+            angleRad -
+            (this.simplePeriapsisLongitudeDeg(phase) * Math.PI) / 180;
+        const radiusAu =
+            (phase.semiMajorAxisAu * (1 - phase.eccentricity ** 2)) /
+            (1 + phase.eccentricity * Math.cos(trueAnomalyRad));
+        return {
+            x: radiusAu * Math.cos(angleRad),
+            y: radiusAu * Math.sin(angleRad),
         };
     }
 
