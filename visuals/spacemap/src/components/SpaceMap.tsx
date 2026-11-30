@@ -169,11 +169,11 @@ function boxesOverlap(
 // on-screen) never shows a cut-off edge.
 const OFFSCREEN_MARGIN_PX = 50;
 // With the 'Small objects' checkbox unchecked, only Things at least this
-// wide are shown: Sol, the planets, the biggest moons (eg Luna, Titan,
-// Triton), and Pluto & Eris. Every spacecraft and Lagrange point, and
+// wide are shown, such as: Sol, the planets, the biggest moons (eg Luna, Titan,
+// Triton), and large dwarf planets. Every spacecraft and Lagrange point, and
 // anything of unknown size, falls below it. Small Sol-orbiting bodies also
 // only get their orbit line drawn on demand (see hasOnDemandOrbitLine).
-const SMALL_OBJECT_MAX_DIAMETER_KM = 2000;
+const SMALL_OBJECT_MAX_DIAMETER_KM = 1550;
 
 // Earth's orbit bands, drawn as rings by renderEarthOrbitBands, at radii
 // from Earth's center (its mean radius, 6,371 km, plus the altitude). Low
