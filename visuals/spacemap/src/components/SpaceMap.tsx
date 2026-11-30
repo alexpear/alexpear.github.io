@@ -58,7 +58,9 @@ const MAX_WHEEL_ZOOM_RATIO = 1.3;
 // other's marker or label (see collisionBoxes()) - the lower-priority one's
 // marker and label are hidden rather than drawn on top of (or right next
 // to) the other - mainly moons and distant asteroids/TNOs collapsing onto a
-// planet, or onto each other, at low zoom.
+// planet, or onto each other, at low zoom. If hiding just its label would
+// be enough to clear the collision, only the label is hidden (see
+// hiddenLabelIds).
 // Real mass data isn't tracked anywhere here, so priority is approximated
 // instead - see hidePriority() below: Sol always wins; otherwise a
 // heliocentric planet always beats a non-heliocentric body; any physical
@@ -956,8 +958,11 @@ export function SpaceMap({ config }: Props): JSX.Element {
     // See MIN_MARKER_SEPARATION_PX for the approximation this applies.
     // Things claim their screen area in priority order (see loses()), and
     // one is hidden only if its box overlaps a Thing that's actually being
-    // shown - so a hidden Thing's label can't knock out a third one.
-    const hiddenThingIds = React.useMemo(() => {
+    // shown - so a hidden Thing's label can't knock out a third one. A
+    // Thing that would be blocked only because of its own label keeps its
+    // marker and loses just the label (hiddenLabelIds), eg a moon whose
+    // name would run into its planet once zoomed out.
+    const { hiddenThingIds, hiddenLabelIds } = React.useMemo(() => {
         const candidates = displayedThings
             .map((thing) => ({
                 thing,
@@ -985,22 +990,31 @@ export function SpaceMap({ config }: Props): JSX.Element {
             });
         const shown: typeof candidates = [];
         const hidden = new Set<string>();
-        for (const candidate of candidates) {
-            const blocked = shown.some((other) =>
-                boxesOverlap(
-                    candidate.point,
-                    candidate.boxes,
-                    other.point,
-                    other.boxes,
-                ),
+        const hiddenLabels = new Set<string>();
+        const blocked = (point: Point2D, boxes: Box[]): boolean =>
+            shown.some((other) =>
+                boxesOverlap(point, boxes, other.point, other.boxes),
             );
-            if (blocked) {
-                hidden.add(candidate.thing.id);
-            } else {
+        for (const candidate of candidates) {
+            if (!blocked(candidate.point, candidate.boxes)) {
                 shown.push(candidate);
+                continue;
             }
+            if (isLabeled(candidate.thing)) {
+                const unlabeledBoxes = collisionBoxes(
+                    candidate.thing,
+                    false,
+                    drawnRadiusPx(candidate.thing, pixelsPerAu),
+                );
+                if (!blocked(candidate.point, unlabeledBoxes)) {
+                    hiddenLabels.add(candidate.thing.id);
+                    shown.push({ ...candidate, boxes: unlabeledBoxes });
+                    continue;
+                }
+            }
+            hidden.add(candidate.thing.id);
         }
-        return hidden;
+        return { hiddenThingIds: hidden, hiddenLabelIds: hiddenLabels };
     }, [
         displayedThings,
         thingPositions,
@@ -1249,7 +1263,9 @@ export function SpaceMap({ config }: Props): JSX.Element {
                     object={thing}
                     screenPoint={screenPoint}
                     radius={radius}
-                    showLabel={showLabel(thing)}
+                    showLabel={
+                        showLabel(thing) && !hiddenLabelIds.has(thing.id)
+                    }
                     selected={thing.id === selectedThingId}
                 />,
             );
