@@ -12,6 +12,7 @@ import {
 } from './types';
 import { RESIDENTS, SPACECRAFT } from './spacecraft';
 import { SPACECRAFT_PHASES } from './spacecraftData';
+import { GENERATED_MOONS } from './moonData';
 import {
     Body,
     HelioVector,
@@ -70,6 +71,10 @@ export interface OrbitLine {
 // Both exact by definition (IAU 2012 for the AU; SI for c), so their
 // ratio - ~499.005 s, light's travel time across 1 AU - is too.
 export const KM_PER_AU = 149_597_870.7;
+// The color of every moon from moonData.ts: nearly all small, dark,
+// captured irregular moons, with no color data of their own.
+const GENERATED_MOON_COLOR = '#9c968c';
+
 // Low Earth orbit's ceiling, as a radius from Earth's center: its mean
 // radius plus 2,000 km up, as in SpaceMap's EARTH_ORBIT_BANDS. A spacecraft
 // whose current orbit stays below this is drawn in an evenly spaced slot
@@ -197,6 +202,7 @@ export interface ThingOptions {
     agency?: string;
     launchYear?: number;
     description?: string;
+    wikipediaTitle?: string;
     residents?: Resident[];
 }
 
@@ -278,6 +284,10 @@ export class Thing {
     agency?: string;
     launchYear?: number;
     description?: string;
+    // This Thing's English Wikipedia article title, where known from its
+    // data (eg a generated moon - see moonData.ts). Otherwise see
+    // wikipedia.ts.
+    wikipediaTitle?: string;
     // Things at this Thing too small, or too crowded, to draw: eg rovers
     // on Mars, or the telescopes around Sol-Earth L2. Defaults to none.
     residents: Resident[];
@@ -311,6 +321,7 @@ export class Thing {
         this.agency = options.agency;
         this.launchYear = options.launchYear;
         this.description = options.description;
+        this.wikipediaTitle = options.wikipediaTitle;
         this.residents = options.residents ?? [];
         if (options.phases && options.parentID === undefined) {
             // The parent of whichever phase covers today, or else the
@@ -602,10 +613,12 @@ export class Thing {
             // Phobos (period under 8 hours, where it's worth ~0.25 degrees of
             // phase).
             //
-            // Moons: every one at least as large as Saturn's Epimetheus (mean
-            // radius ~58 km, per JPL's Planetary Satellite Physical Parameters
-            // table at ssd.jpl.nasa.gov/sats/phys_par/), plus Phobos and Deimos
-            // (both smaller, included anyway since they're Mars' only moons).
+            // Moons hand-entered here: every one at least as large as
+            // Saturn's Epimetheus (mean radius ~58 km, per JPL's Planetary
+            // Satellite Physical Parameters table at
+            // ssd.jpl.nasa.gov/sats/phys_par/), plus Phobos and Deimos (both
+            // smaller, included anyway since they're Mars' only moons).
+            // Every other named moon is generated - see moonData.ts.
             new Thing({
                 name: 'Io',
                 diameterKm: 3643,
@@ -1290,6 +1303,18 @@ export class Thing {
             // collinear on the map too.
             things.push(
                 earth.lagrange(luna, lagrangeNumber, Body.Earth, Body.Moon),
+            );
+        }
+        // Every other named moon, from scripts/fetchMoons.mjs. Its fields
+        // match ThingOptions', plus diameterEstimated, which Thing ignores
+        // (for now).
+        for (const moon of GENERATED_MOONS) {
+            things.push(
+                new Thing({
+                    ...moon,
+                    kind: 'moon',
+                    colorHex: GENERATED_MOON_COLOR,
+                }),
             );
         }
         for (const craft of SPACECRAFT) {

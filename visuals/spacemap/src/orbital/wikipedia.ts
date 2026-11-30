@@ -8,9 +8,11 @@ const WIKIPEDIA_BASE_URL = 'https://en.wikipedia.org/wiki/';
 // Article titles, by Thing id, for every Thing whose own name doesn't
 // already lead to the right article: mostly names that land on a
 // disambiguation page (eg 'Io') or on something else entirely (eg 'Fermi',
-// the physicist). A Thing not listed here links to the article titled with
-// its name - fine when that title is unique or redirects to the right place
-// (eg 'JWST'). Checked against Wikipedia's API in Nov 2026.
+// the physicist). A Thing not listed here links to its own wikipediaTitle
+// if it has one (every generated moon - see moonData.ts), else to the
+// article titled with its name - fine when that title is unique or
+// redirects to the right place (eg 'JWST'). Checked against Wikipedia's API
+// in Nov 2026.
 const WIKIPEDIA_TITLES: Record<string, string> = {
     // Natural bodies
     sol: 'Sun',
@@ -143,7 +145,9 @@ export function wikipediaUrl(thing: Thing): string {
             (anchor === undefined ? '' : `#${encodeURIComponent(anchor)}`)
         );
     }
-    return articleUrl(WIKIPEDIA_TITLES[thing.id] ?? thing.name);
+    return articleUrl(
+        WIKIPEDIA_TITLES[thing.id] ?? thing.wikipediaTitle ?? thing.name,
+    );
 }
 
 function articleUrl(title: string): string {

@@ -260,16 +260,16 @@ function isSmallObject(thing: Thing): boolean {
     return (thing.diameterKm ?? 0) < SMALL_OBJECT_MAX_DIAMETER_KM;
 }
 
-// True for a small object (see isSmallObject) orbiting Sol, eg an asteroid
-// or comet, and for every spacecraft. These only get their orbit line drawn
-// while selected or moused over (there are too many of them, on too many
-// crisscrossing orbits - eg half a dozen around Mars - to draw all the
-// time); planets', moons', and Pluto's & Eris' orbit lines are always drawn.
+// True for every small object (see isSmallObject) - eg an asteroid, comet,
+// spacecraft, or small moon. These only get their orbit line drawn while
+// selected or moused over: there are too many of them, on too many
+// crisscrossing orbits (eg half a dozen spacecraft around Mars, or dozens
+// of irregular moons around Jupiter), to draw all the time - both for
+// clutter, and since every drawn line is re-clipped on each pan/zoom frame
+// (see OrbitPath). The planets', the biggest moons', and Pluto's & Eris'
+// orbit lines are always drawn.
 function hasOnDemandOrbitLine(thing: Thing): boolean {
-    return (
-        thing.kind === 'spacecraft' ||
-        (thing.parentID === 'sol' && isSmallObject(thing))
-    );
+    return isSmallObject(thing);
 }
 
 interface Props {

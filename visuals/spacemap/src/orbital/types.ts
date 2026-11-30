@@ -59,6 +59,25 @@ export interface Resident {
     since: string; // ISO day; not listed before this
 }
 
+// A moon as scripts/fetchMoons.mjs writes it to moonData.ts: the fields
+// it shares with ThingOptions, in the same simplified Kepler model, plus
+// where its Wikipedia article is.
+export interface GeneratedMoon {
+    name: string;
+    parentID: string;
+    orbitalPeriodDays: number;
+    semiMajorAxisAu: number;
+    epochAngleDeg: number;
+    eccentricity: number;
+    periapsisLongitudeDeg?: number;
+    retrograde?: boolean;
+    diameterKm?: number;
+    // True when diameterKm is only estimated from the moon's brightness.
+    diameterEstimated?: boolean;
+    massKg?: number;
+    wikipediaTitle?: string;
+}
+
 // Lagrange points render as a "+", since they aren't physical objects;
 // everything else renders as a solid circle.
 export type ThingKind =
