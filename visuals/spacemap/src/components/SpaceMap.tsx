@@ -92,7 +92,7 @@ const CONTROLS_GAP_PX = 8;
 // When a selected Thing's orbit is framed (see selectThing), the fraction
 // of the screen area the menu leaves uncovered that the orbit fills, along
 // whichever of width/height is tighter - the rest is a buffer around it.
-const ORBIT_FRAME_FILL = 0.6;
+const ORBIT_FRAME_FILL = 0.4;
 // How long selectThing's pan/zoom to a Thing takes. Skipped (an instant
 // jump) for anyone whose OS asks for reduced motion.
 const VIEW_ANIMATION_MS = 500;
