@@ -168,12 +168,12 @@ function boxesOverlap(
 // clipSegment. Enough that a stroke's own width (or a marker partly
 // on-screen) never shows a cut-off edge.
 const OFFSCREEN_MARGIN_PX = 50;
-// Sol-orbiting bodies smaller than this are what the 'Show small
-// heliocentrics' checkbox toggles. Mercury is the smallest planet, so this
-// splits the planets from everything else orbiting Sol: comets, asteroids,
-// and TNOs (Pluto & Eris included).
-const SMALL_HELIOCENTRIC_MAX_DIAMETER_KM =
-    Thing.byID('mercury')?.diameterKm ?? 4879;
+// With the 'Small objects' checkbox unchecked, only Things at least this
+// wide are shown: Sol, the planets, the biggest moons (eg Luna, Titan,
+// Triton), and Pluto & Eris. Every spacecraft and Lagrange point, and
+// anything of unknown size, falls below it. Small Sol-orbiting bodies also
+// only get their orbit line drawn on demand (see hasOnDemandOrbitLine).
+const SMALL_OBJECT_MAX_DIAMETER_KM = 2000;
 
 // Earth's orbit bands, drawn as rings by renderEarthOrbitBands, at radii
 // from Earth's center (its mean radius, 6,371 km, plus the altitude). Low
@@ -254,29 +254,21 @@ const SATURN_RING_STOPS: [number, number][] = [
     [140400, 0],
 ];
 
-// True for a Sol-orbiting body smaller than Mercury, and for anything
-// orbiting one (eg Charon), which would otherwise be left circling an empty
-// spot. A body with no known diameter (eg comet Pons-Brooks) counts as small.
-function isSmallHeliocentric(thing: Thing): boolean {
-    if (thing.kind === 'star') {
-        return false;
-    }
-    if (thing.parentID !== 'sol') {
-        const parent = Thing.byID(thing.parentID);
-        return parent !== undefined && isSmallHeliocentric(parent);
-    }
-    return (thing.diameterKm ?? 0) < SMALL_HELIOCENTRIC_MAX_DIAMETER_KM;
+// True for what the 'Small objects' checkbox hides when unchecked: anything
+// narrower than SMALL_OBJECT_MAX_DIAMETER_KM, or of unknown size.
+function isSmallObject(thing: Thing): boolean {
+    return (thing.diameterKm ?? 0) < SMALL_OBJECT_MAX_DIAMETER_KM;
 }
 
-// True for a small heliocentric itself (not its moons), and for every
-// spacecraft. These only get their orbit line drawn while selected or
-// moused over (there are too many of them, on too many crisscrossing
-// orbits - eg half a dozen around Mars - to draw all the time); planets'
-// and moons' orbit lines are always drawn.
+// True for a small object (see isSmallObject) orbiting Sol, eg an asteroid
+// or comet, and for every spacecraft. These only get their orbit line drawn
+// while selected or moused over (there are too many of them, on too many
+// crisscrossing orbits - eg half a dozen around Mars - to draw all the
+// time); planets', moons', and Pluto's & Eris' orbit lines are always drawn.
 function hasOnDemandOrbitLine(thing: Thing): boolean {
     return (
         thing.kind === 'spacecraft' ||
-        (thing.parentID === 'sol' && isSmallHeliocentric(thing))
+        (thing.parentID === 'sol' && isSmallObject(thing))
     );
 }
 
@@ -357,8 +349,7 @@ export function SpaceMap({ config }: Props): JSX.Element {
     const [lagrangeAnchorId, setLagrangeAnchorId] = React.useState<
         string | undefined
     >(undefined);
-    const [showSmallHeliocentrics, setShowSmallHeliocentrics] =
-        React.useState(true);
+    const [showSmallObjects, setShowSmallObjects] = React.useState(true);
     // The Thing whose marker/label the mouse is over, if any. See
     // hasOnDemandOrbitLine.
     const [hoveredThingId, setHoveredThingId] = React.useState<
@@ -503,21 +494,21 @@ export function SpaceMap({ config }: Props): JSX.Element {
         [config, baseLayerIdSet],
     );
 
-    // BASE_LAYER, minus the small heliocentrics when their checkbox is
-    // unchecked. Anything an embedding page explicitly asked for via ?focus=
-    // stays regardless, so eg ?focus=pluto can't be left framing nothing.
-    // Minus, too, any spacecraft not flying at this date (see
+    // BASE_LAYER, minus the small objects (see isSmallObject) when their
+    // checkbox is unchecked. Anything an embedding page explicitly asked for
+    // via ?focus= stays regardless, so eg ?focus=pluto can't be left framing
+    // nothing. Minus, too, any spacecraft not flying at this date (see
     // Thing.isPresentAt) - those can't be placed at all.
     const visibleBaseLayer = React.useMemo(
         () =>
             BASE_LAYER.filter(
                 (thing) =>
                     thing.isPresentAt(config.date) &&
-                    (showSmallHeliocentrics ||
-                        !isSmallHeliocentric(thing) ||
+                    (showSmallObjects ||
+                        !isSmallObject(thing) ||
                         (config.focusFromUrl && focusIdSet.has(thing.id))),
             ),
-        [showSmallHeliocentrics, config, focusIdSet],
+        [showSmallObjects, config, focusIdSet],
     );
 
     // Everything shown regardless of selection.
@@ -530,19 +521,21 @@ export function SpaceMap({ config }: Props): JSX.Element {
     // lagrangeAnchorId), minus any already shown anyway - eg the catalog's
     // permanent Sol-Earth and Earth-Luna points, which would otherwise be
     // drawn twice under the same id. Memoized on the anchor, so the same
-    // Thing objects persist while the selection moves among them.
+    // Thing objects persist while the selection moves among them. None
+    // while the 'Small objects' checkbox is unchecked, since Lagrange points
+    // count as small.
     const anchorLagrangePoints = React.useMemo(() => {
         const anchor = baseDisplayedThings.find(
             (thing) => thing.id === lagrangeAnchorId,
         );
-        if (!anchor) {
+        if (!anchor || !showSmallObjects) {
             return [];
         }
         const shownIds = new Set(baseDisplayedThings.map((thing) => thing.id));
         return anchor
             .lagrangePointsWithParent()
             .filter((point) => !shownIds.has(point.id));
-    }, [baseDisplayedThings, lagrangeAnchorId]);
+    }, [baseDisplayedThings, lagrangeAnchorId, showSmallObjects]);
 
     const displayedThings = React.useMemo(
         () => [...baseDisplayedThings, ...anchorLagrangePoints],
@@ -633,13 +626,13 @@ export function SpaceMap({ config }: Props): JSX.Element {
     // (without zooming) to put the Thing at that area's center instead.
     //
     // Takes a Thing rather than an id because a search result may not be on
-    // the map yet: the only catalog Things that aren't are the small
-    // heliocentrics (and their moons) while their checkbox is unchecked, so
-    // picking one of those ticks it.
+    // the map yet: the only catalog Things that aren't are the small objects
+    // (see isSmallObject) while their checkbox is unchecked, so picking one
+    // of those ticks it.
     function selectThing(thing: Thing, moveView = false): void {
         const thingId = thing.id;
         if (!thingWorldPoints.has(thingId)) {
-            setShowSmallHeliocentrics(true);
+            setShowSmallObjects(true);
         }
         setSelectedThingId(thingId);
         setSearchActive(false);
@@ -1517,13 +1510,13 @@ export function SpaceMap({ config }: Props): JSX.Element {
                 <label style={checkboxLabelStyle}>
                     <input
                         type="checkbox"
-                        checked={showSmallHeliocentrics}
+                        checked={showSmallObjects}
                         onChange={(event) =>
-                            setShowSmallHeliocentrics(event.target.checked)
+                            setShowSmallObjects(event.target.checked)
                         }
                         style={{ margin: 0, cursor: 'pointer' }}
                     />
-                    Show small heliocentrics
+                    Small objects
                 </label>
             </div>
         </div>
@@ -1963,8 +1956,8 @@ function clamp(value: number, min: number, max: number): number {
     return Math.max(min, Math.min(max, value));
 }
 
-// The top-right stack of controls: the Reset view button, with the 'Show
-// small heliocentrics' checkbox under it. Moves as one when the menu opens
+// The top-right stack of controls: the Reset view button, with the 'Small
+// objects' checkbox under it. Moves as one when the menu opens
 // (see MenuLayout.resetButtonOffset).
 const searchInputStyle: React.CSSProperties = {
     position: 'absolute',
