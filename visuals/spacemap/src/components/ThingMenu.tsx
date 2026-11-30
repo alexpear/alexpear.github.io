@@ -2,6 +2,7 @@ import React from 'react';
 import { THINGS_BY_ID } from '../orbital/catalog';
 import { Point2D } from '../orbital/types';
 import { Thing } from '../orbital/thing';
+import { wikipediaUrl } from '../orbital/wikipedia';
 
 // Desktop sidebar width; capped to half the viewport on narrow-but-still-
 // landscape windows so the map keeps at least half the screen.
@@ -228,6 +229,16 @@ export function ThingMenu({
                     </dl>
                 </>
             )}
+            <p style={wikipediaLinkParagraphStyle}>
+                <a
+                    href={wikipediaUrl(thing)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={wikipediaLinkStyle}
+                >
+                    Wikipedia
+                </a>
+            </p>
         </MenuPane>
     );
 }
@@ -389,6 +400,14 @@ const spacecraftNameStyle: React.CSSProperties = {
 const descriptionStyle: React.CSSProperties = {
     margin: '16px 0 0',
     lineHeight: 1.45,
+};
+
+const wikipediaLinkParagraphStyle: React.CSSProperties = {
+    margin: '20px 0 0',
+};
+
+const wikipediaLinkStyle: React.CSSProperties = {
+    color: '#8fb4ff',
 };
 
 const sectionTitleStyle: React.CSSProperties = {
