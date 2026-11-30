@@ -1044,17 +1044,17 @@ export class Thing {
                 semiMajorAxisAu: 41.512864217,
                 epochAngleDeg: 354.7265,
             }),
-            new Thing({
-                name: 'Mani', // 2002 MS4
-                aliases: ['2002 MS4'],
-                diameterKm: 796,
-                kind: 'asteroid',
-                colorHex: '#7a5f55',
-                orbitalPeriodDays: 98422.675932,
-                parentID: 'sol',
-                semiMajorAxisAu: 41.737389478,
-                epochAngleDeg: 302.43,
-            }),
+            // new Thing({
+            //     name: 'Mani', // 2002 MS4
+            //     aliases: ['2002 MS4'],
+            //     diameterKm: 796,
+            //     kind: 'asteroid',
+            //     colorHex: '#7a5f55',
+            //     orbitalPeriodDays: 98422.675932,
+            //     parentID: 'sol',
+            //     semiMajorAxisAu: 41.737389478,
+            //     epochAngleDeg: 302.43,
+            // }),
             new Thing({
                 name: 'Goibniu', // 2004 GV9
                 aliases: ['2004 GV9'],
