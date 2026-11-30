@@ -275,7 +275,9 @@ function hasOnDemandOrbitLine(thing: Thing): boolean {
 // True for every small natural object (see isSmallObject) - eg an asteroid,
 // comet, or small moon. Like their orbit lines, these only get their name
 // drawn while selected or moused over, there being hundreds of them.
-// Spacecraft and Lagrange points keep their labels.
+// Spacecraft and Lagrange points keep their labels. Zoomed in to
+// ON_DEMAND_LABEL_MIN_ZOOM or more, these are labeled all the time too.
+const ON_DEMAND_LABEL_MIN_ZOOM = 2;
 function hasOnDemandLabel(thing: Thing): boolean {
     return (
         isSmallObject(thing) &&
@@ -590,12 +592,17 @@ export function SpaceMap({ config }: Props): JSX.Element {
     // selected or moused over (see renderMarkers), but don't claim room
     // for it in the overlap check - so mousing over one doesn't hide its
     // neighbors.
+    // Zoomed in to ON_DEMAND_LABEL_MIN_ZOOM or more, though, they're spread
+    // out enough to all be labeled like anything else.
+    const onDemandLabelsShown = zoomMultiplier >= ON_DEMAND_LABEL_MIN_ZOOM;
     const isLabeled = React.useCallback(
         (thing: Thing) =>
             !baseLayerIdSet.has(thing.id) ||
             (focusIdSet.has(thing.id) &&
-                (config.focusFromUrl || !hasOnDemandLabel(thing))),
-        [focusIdSet, baseLayerIdSet, config.focusFromUrl],
+                (config.focusFromUrl ||
+                    onDemandLabelsShown ||
+                    !hasOnDemandLabel(thing))),
+        [focusIdSet, baseLayerIdSet, config.focusFromUrl, onDemandLabelsShown],
     );
 
     const menuLayout = computeMenuLayout(
