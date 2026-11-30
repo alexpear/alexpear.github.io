@@ -591,6 +591,22 @@ export function SpaceMap({ config }: Props): JSX.Element {
     const selectedThing = displayedThings.find(
         (thing) => thing.id === selectedThingId,
     );
+    // The center of the screen area the menu leaves uncovered, relative to
+    // the screen's center (ie in panOffset's terms) - where selectThing and
+    // the menu's zoom button center what they frame.
+    const uncoveredAnchor: Point2D = {
+        x: menuLayout.uncoveredCenter.x - viewportSize.width / 2,
+        y: menuLayout.uncoveredCenter.y - viewportSize.height / 2,
+    };
+    // Memoized because the menu's zoom button checks, on every render
+    // (every pan/zoom tick), whether the view is framed on this orbit - and
+    // tracing a planet's orbit is 2,000 astronomy-engine calls.
+    const selectedOrbitBounds = React.useMemo(
+        () =>
+            selectedThing &&
+            orbitWorldBounds(selectedThing, config.date, toWorld),
+        [selectedThing, config.date, toWorld],
+    );
 
     const searchResults = React.useMemo(
         () => searchThings(searchQuery, config.date),
@@ -630,10 +646,6 @@ export function SpaceMap({ config }: Props): JSX.Element {
         if (!anchorLagrangePoints.some((point) => point.id === thingId)) {
             setLagrangeAnchorId(thingId);
         }
-        const uncoveredAnchor: Point2D = {
-            x: menuLayout.uncoveredCenter.x - viewportSize.width / 2,
-            y: menuLayout.uncoveredCenter.y - viewportSize.height / 2,
-        };
         const worldPoint =
             thingWorldPoints.get(thingId) ??
             toWorld(thing.position(config.date));
@@ -774,23 +786,27 @@ export function SpaceMap({ config }: Props): JSX.Element {
 
     // The zoom, and the world-space point to center on, that fit `thing`'s
     // orbit line into the screen area the menu leaves uncovered - or
-    // undefined if it has no orbit line (Sol, a Lagrange point).
+    // undefined if it has no orbit line (Sol, a Lagrange point). `bounds`
+    // can be passed in if already known (see selectedOrbitBounds), to skip
+    // re-tracing the orbit.
     function orbitFraming(
         thing: Thing,
+        bounds = orbitWorldBounds(thing, config.date, toWorld),
     ): { zoomMultiplier: number; worldCenter: Point2D } | undefined {
-        if (thing.kind === 'star' || thing.kind === 'lagrangePoint') {
+        if (!bounds) {
             return undefined;
         }
-        const worldPoints = thing.orbitPath(config.date).map(toWorld);
-        if (worldPoints.length === 0) {
-            return undefined;
-        }
-        const xs = worldPoints.map((point) => point.x);
-        const ys = worldPoints.map((point) => point.y);
-        const minX = Math.min(...xs);
-        const maxX = Math.max(...xs);
-        const minY = Math.min(...ys);
-        const maxY = Math.max(...ys);
+        const { minX, maxX, minY, maxY } = bounds;
+        return {
+            zoomMultiplier: zoomToFit(maxX - minX, maxY - minY),
+            worldCenter: { x: (minX + maxX) / 2, y: (minY + maxY) / 2 },
+        };
+    }
+
+    // The zoomMultiplier at which a world-space box of this size fills
+    // ORBIT_FRAME_FILL of the screen area the menu leaves uncovered, along
+    // whichever of width/height is tighter.
+    function zoomToFit(worldWidth: number, worldHeight: number): number {
         // The uncovered area is centered on uncoveredCenter, so its size is
         // twice the distance from there to its nearer edge on each axis.
         const uncoveredWidth =
@@ -805,19 +821,77 @@ export function SpaceMap({ config }: Props): JSX.Element {
                 menuLayout.uncoveredCenter.y,
                 viewportSize.height - menuLayout.uncoveredCenter.y,
             );
-        // Math.max guards a degenerate (zero-width or -height) orbit.
-        const zoomMultiplier = clamp(
+        // Math.max guards a degenerate (zero-width or -height) box.
+        return clamp(
             ORBIT_FRAME_FILL *
                 Math.min(
-                    uncoveredWidth / Math.max(maxX - minX, 1e-9),
-                    uncoveredHeight / Math.max(maxY - minY, 1e-9),
+                    uncoveredWidth / Math.max(worldWidth, 1e-9),
+                    uncoveredHeight / Math.max(worldHeight, 1e-9),
                 ),
             minZoomMultiplier,
             maxZoomMultiplier,
         );
+    }
+
+    // Whether the view is (to within a pixel or two, and 1% of zoom) the
+    // one with world point `worldCenter` at the center of the uncovered
+    // area, at zoom `targetZoom` - eg where orbitFraming's view ends up.
+    function isViewAt(worldCenter: Point2D, targetZoom: number): boolean {
+        if (Math.abs(Math.log(zoomMultiplier / targetZoom)) > 0.01) {
+            return false;
+        }
+        return (
+            Math.hypot(
+                screenOffset.x +
+                    worldCenter.x * zoomMultiplier -
+                    menuLayout.uncoveredCenter.x,
+                screenOffset.y +
+                    worldCenter.y * zoomMultiplier -
+                    menuLayout.uncoveredCenter.y,
+            ) < 2
+        );
+    }
+
+    // The menu's zoom button for `thing`, or undefined if it gets none.
+    // Only planets, moons and asteroids get one. While the view is framed on
+    // its orbit (as picking it from search leaves it - see selectThing),
+    // it zooms in until the Thing's own disk nearly fills the uncovered
+    // area, showing any satellites in low orbit around it; at any other
+    // view, it frames that orbit (around Sol, or the planet a moon orbits).
+    function zoomButtonFor(
+        thing: Thing,
+    ): { label: string; onClick: () => void } | undefined {
+        if (!ZOOM_BUTTON_KINDS.has(thing.kind)) {
+            return undefined;
+        }
+        const orbitFrame = orbitFraming(thing, selectedOrbitBounds);
+        if (!orbitFrame) {
+            return undefined;
+        }
+        if (!isViewAt(orbitFrame.worldCenter, orbitFrame.zoomMultiplier)) {
+            return {
+                label: 'Zoom to show parent',
+                onClick: () =>
+                    animateView(
+                        orbitFrame.worldCenter,
+                        orbitFrame.zoomMultiplier,
+                        uncoveredAnchor,
+                    ),
+            };
+        }
+        const worldPoint = thingWorldPoints.get(thing.id);
+        if (thing.diameterKm === undefined || !worldPoint) {
+            return undefined;
+        }
+        const diameterWorld = (thing.diameterKm / KM_PER_AU) * framing.scale;
         return {
-            zoomMultiplier,
-            worldCenter: { x: (minX + maxX) / 2, y: (minY + maxY) / 2 },
+            label: 'Zoom in',
+            onClick: () =>
+                animateView(
+                    worldPoint,
+                    zoomToFit(diameterWorld, diameterWorld),
+                    uncoveredAnchor,
+                ),
         };
     }
 
@@ -1364,6 +1438,7 @@ export function SpaceMap({ config }: Props): JSX.Element {
                         thing={selectedThing}
                         date={config.date}
                         layout={menuLayout}
+                        zoomButton={zoomButtonFor(selectedThing)}
                         onClose={closeMenu}
                     />
                 )
@@ -1661,6 +1736,46 @@ const SaturnRingsGradient = React.memo(
         );
     },
 );
+
+// The kinds of Thing whose menu has a zoom button - see zoomButtonFor.
+const ZOOM_BUTTON_KINDS = new Set<ThingKind>(['planet', 'moon', 'asteroid']);
+
+// A world-space bounding box (see makeAuToWorldTransform).
+interface WorldBounds {
+    minX: number;
+    maxX: number;
+    minY: number;
+    maxY: number;
+}
+
+// The world-space bounding box of `thing`'s orbit line at `date`, or
+// undefined if it has none (Sol, a Lagrange point).
+function orbitWorldBounds(
+    thing: Thing,
+    date: Date,
+    toWorld: (auPoint: Point2D) => Point2D,
+): WorldBounds | undefined {
+    if (thing.kind === 'star' || thing.kind === 'lagrangePoint') {
+        return undefined;
+    }
+    const worldPoints = thing.orbitPath(date).map(toWorld);
+    if (worldPoints.length === 0) {
+        return undefined;
+    }
+    const bounds: WorldBounds = {
+        minX: Infinity,
+        maxX: -Infinity,
+        minY: Infinity,
+        maxY: -Infinity,
+    };
+    for (const { x, y } of worldPoints) {
+        bounds.minX = Math.min(bounds.minX, x);
+        bounds.maxX = Math.max(bounds.maxX, x);
+        bounds.minY = Math.min(bounds.minY, y);
+        bounds.maxY = Math.max(bounds.maxY, y);
+    }
+    return bounds;
+}
 
 // Sub-pixel precision finer than this is invisible, and rounding keeps the
 // path strings short.

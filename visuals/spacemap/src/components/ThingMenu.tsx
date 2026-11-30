@@ -58,6 +58,9 @@ interface Props {
     date: Date;
     layout: MenuLayout;
     onClose: () => void;
+    // The button that zooms the map in on this Thing, or out to its orbit
+    // - see SpaceMap's zoomButtonFor. Undefined for no button.
+    zoomButton?: { label: string; onClick: () => void };
 }
 
 // The info pane's outer box: shared by ThingMenu (one Thing's info) and
@@ -94,6 +97,7 @@ export function ThingMenu({
     date,
     layout,
     onClose,
+    zoomButton,
 }: Props): JSX.Element {
     const parent =
         thing.parentID !== thing.id
@@ -228,6 +232,11 @@ export function ThingMenu({
                         ))}
                     </dl>
                 </>
+            )}
+            {zoomButton && (
+                <button onClick={zoomButton.onClick} style={zoomButtonStyle}>
+                    {zoomButton.label}
+                </button>
             )}
             <p style={wikipediaLinkParagraphStyle}>
                 <a
@@ -400,6 +409,20 @@ const spacecraftNameStyle: React.CSSProperties = {
 const descriptionStyle: React.CSSProperties = {
     margin: '16px 0 0',
     lineHeight: 1.45,
+};
+
+// Matches the map's Reset view button.
+const zoomButtonStyle: React.CSSProperties = {
+    display: 'block',
+    marginTop: 20,
+    padding: '6px 12px',
+    background: '#1b1f2b',
+    color: '#e6e6e6',
+    border: '1px solid #3a3f52',
+    borderRadius: 4,
+    cursor: 'pointer',
+    fontSize: 13,
+    fontFamily: "'Gelasio', Georgia, serif",
 };
 
 const wikipediaLinkParagraphStyle: React.CSSProperties = {
