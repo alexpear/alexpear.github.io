@@ -98,7 +98,7 @@ function toFixedEcliptic(vector: Vector): Point3D {
 // Apostrophes are dropped rather than hyphenated, so "Halley's Comet" ->
 // "halleys-comet", not "halley-s-comet".
 function slugify(name: string): string {
-    if (name.startsWith('G!kun')) return 'gkunhomdima';
+    if (name.startsWith('G!kún')) return 'gkunhomdima';
 
     return name
         .toLowerCase()
