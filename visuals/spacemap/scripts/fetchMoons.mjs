@@ -23,23 +23,31 @@
 //   otherwise estimated from the moon's absolute magnitude, assuming an
 //   albedo of ASSUMED_ALBEDO (marked diameterEstimated).
 // - mass: GM / G, only where Horizons lists a single GM value.
+// Except for moons of minor planets, whose Horizons header describes the
+// system rather than the moon - see MINOR_PLANET_MOON_DATA.
 //
 // Wikipedia article titles are looked up too (see wikipediaTitles()), since
 // most moons share a name with something else.
+//
+// Some parents (eg Patroclus, Kleopatra) come from smallBodyData.ts, so run
+// npm run fetchsmallbodies too if the map doesn't have them yet.
 
 import { writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+    fetchElements,
+    fetchWithRetries,
+    horizons,
+    mass,
+    round,
+} from './horizons.mjs';
 
-const API = 'https://ssd.jpl.nasa.gov/api/horizons.api';
 const WIKIPEDIA_API = 'https://en.wikipedia.org/w/api.php';
 const OUTPUT = join(
     dirname(fileURLToPath(import.meta.url)),
     '../src/orbital/moonData.ts',
 );
-
-// SIMPLE_ORBIT_EPOCH in thing.ts (2026-11-05), as a TDB Julian day.
-const EPOCH_JD = '2461349.5';
 
 // Horizons' planet-system digit (the first digit of a satellite's id, eg
 // 520 Taygete) -> the parent's Thing id. Earth's (3) is left out: Luna is
@@ -54,14 +62,33 @@ const PLANET_PARENTS = {
 };
 
 // Minor-planet number -> Thing id, for the minor bodies on the map whose
-// moons Horizons carries (as satellite 1NNNNNNNN of primary 9NNNNNNNN).
-// Other minor-planet moons in Horizons (eg Dimorphos) are skipped, since
-// their primary isn't on the map.
+// moons Horizons carries. Horizons numbers minor planet N's system as
+// 20000000 + N, its moon as 1 followed by that (eg Weywot, Quaoar's moon,
+// is 120050000), and its primary body as 9 followed by that.
 const SMALL_BODY_PARENTS = {
+    617: 'patroclus',
     50000: 'quaoar',
+    65803: 'didymos',
     90482: 'orcus',
     120347: 'salacia',
     136199: 'eris',
+    469705: 'kagara',
+};
+const HORIZONS_MINOR_PLANET_OFFSET = 20_000_000;
+
+// For each moon of a minor planet that Horizons carries: its size and mass
+// from Wikipedia's List of Solar System objects by size (fetched
+// 2026-11-30), since Horizons' header for these lists the system's (or no)
+// values, not the moon's. Plus its Wikipedia article, where the moon's own
+// name doesn't lead there.
+const MINOR_PLANET_MOON_DATA = {
+    Weywot: { diameterKm: 146, massKg: 1.485e18 },
+    Vanth: { diameterKm: 442, massKg: 8.7e19 },
+    Actaea: { diameterKm: 392, massKg: 2.0e19 },
+    Dysnomia: { diameterKm: 615, massKg: 8.2e19 },
+    Menoetius: { diameterKm: 102.8 },
+    Dimorphos: { diameterKm: 0.17, wikipediaTitle: 'Dimorphos' },
+    Haunu: { diameterKm: 122, wikipediaTitle: 'ǂKá̦gára and ǃHãunu' },
 };
 
 // Moons already hand-entered in thing.ts, with their own colors and checked
@@ -99,13 +126,24 @@ const HAND_ENTERED = new Set([
     'Charon',
 ]);
 
-// Named moons of minor bodies on the map that Horizons doesn't carry: orbit
-// size and period from the papers Wikipedia cites (fetched 2026-11-30), as
-// circles, since none of these publishes where along its orbit the moon is
-// on a given date - so epochAngleDeg is a placeholder (0), and only the
-// distance from the parent is real. Namaka's orbit (e = 0.22) is drawn as
-// a circle too, its periapsis direction being unknown here.
+// Named moons that Horizons doesn't carry (or, like Daphnis, has no orbit
+// for after its spacecraft data ends): orbit size and period from Wikipedia
+// and the papers it cites (fetched 2026-11-30), as circles, since none of
+// these publishes where along its orbit the moon is on a given date - so
+// epochAngleDeg is a placeholder (0), and only the distance from the parent
+// is real. Eccentric ones (eg Namaka's e = 0.22, Pabu's 0.47) are drawn as
+// circles too, their periapsis directions being unknown here, and
+// Sawiskera's retrograde orbit as a prograde one. Diameters are Wikipedia's
+// (most assume the moon is as bright as its primary).
 const MANUAL_MOONS = [
+    {
+        name: 'Daphnis',
+        parentID: 'saturn',
+        semiMajorAxisKm: 136505.5,
+        orbitalPeriodDays: 0.5940798,
+        diameterKm: 7.8,
+        wikipediaTitle: 'Daphnis (moon)',
+    },
     {
         name: "Hi'iaka",
         parentID: 'haumea',
@@ -159,38 +197,157 @@ const MANUAL_MOONS = [
         // No article of its own: covered in its primary's.
         wikipediaTitle: '229762 Gǃkúnǁʼhòmdímà',
     },
+    {
+        // Lempo's close partner: Lempo and Hiisi orbit each other, with
+        // Paha orbiting the pair.
+        name: 'Hiisi',
+        parentID: 'lempo',
+        semiMajorAxisKm: 867,
+        orbitalPeriodDays: 1.9,
+        diameterKm: 251,
+        wikipediaTitle: 'Hiisi (moon)',
+    },
+    {
+        name: 'Paha',
+        parentID: 'lempo',
+        semiMajorAxisKm: 7411,
+        orbitalPeriodDays: 50.302,
+        diameterKm: 132,
+        massKg: 7.67e17,
+        wikipediaTitle: 'Paha (moon)',
+    },
+    {
+        // Orbit from Grundy et al. 2007, which Wikipedia's article on Ceto
+        // doesn't give.
+        name: 'Phorcys',
+        parentID: 'ceto',
+        semiMajorAxisKm: 1840,
+        orbitalPeriodDays: 9.554,
+        diameterKm: 132,
+        wikipediaTitle: 'Phorcys (moon)',
+    },
+    {
+        name: 'Sawiskera',
+        parentID: 'teharonhiawako',
+        semiMajorAxisKm: 27670,
+        orbitalPeriodDays: 828.76,
+        diameterKm: 129,
+        wikipediaTitle: 'Sawiskera (moon)',
+    },
+    {
+        name: 'Thorondor',
+        parentID: 'manwe',
+        semiMajorAxisKm: 6674,
+        orbitalPeriodDays: 110.17,
+        diameterKm: 108,
+        wikipediaTitle: 'Thorondor (moon)',
+    },
+    {
+        name: 'Pabu',
+        parentID: 'borasisi',
+        semiMajorAxisKm: 4528,
+        orbitalPeriodDays: 46.2888,
+        diameterKm: 105,
+        wikipediaTitle: 'Pabu (moon)',
+    },
+    {
+        name: 'Echidna',
+        parentID: 'typhon',
+        semiMajorAxisKm: 1729,
+        orbitalPeriodDays: 18.99,
+        diameterKm: 89,
+        wikipediaTitle: 'Echidna (moon)',
+    },
+    {
+        // Sila's near-twin: the two orbit each other.
+        name: 'Nunam',
+        parentID: 'sila',
+        semiMajorAxisKm: 2777,
+        orbitalPeriodDays: 12.51,
+        diameterKm: 236,
+        wikipediaTitle: '79360 Sila–Nunam',
+    },
+    {
+        name: 'Linus',
+        parentID: 'kalliope',
+        semiMajorAxisKm: 1063,
+        orbitalPeriodDays: 3.596,
+        diameterKm: 28,
+        wikipediaTitle: 'Linus (moon)',
+    },
+    {
+        name: 'Skamandrios',
+        parentID: 'hektor',
+        semiMajorAxisKm: 623.5,
+        orbitalPeriodDays: 2.9651,
+        // Published as 10-15 km.
+        diameterKm: 12,
+        wikipediaTitle: 'Skamandrios (moon)',
+    },
+    {
+        name: 'Romulus',
+        parentID: 'sylvia',
+        semiMajorAxisKm: 1351.35,
+        orbitalPeriodDays: 3.6496,
+        diameterKm: 23.1,
+        wikipediaTitle: 'Romulus (moon)',
+    },
+    {
+        name: 'Remus',
+        parentID: 'sylvia',
+        semiMajorAxisKm: 706,
+        orbitalPeriodDays: 1.3788,
+        diameterKm: 7,
+        wikipediaTitle: 'Remus (moon)',
+    },
+    {
+        name: 'Petit-Prince',
+        parentID: 'eugenia',
+        semiMajorAxisKm: 1184,
+        orbitalPeriodDays: 4.766,
+        diameterKm: 13,
+        wikipediaTitle: 'Petit-Prince (moon)',
+    },
+    {
+        name: 'Pichi üñëm',
+        parentID: 'alauda',
+        semiMajorAxisKm: 1226.5,
+        orbitalPeriodDays: 4.91,
+        diameterKm: 3.5,
+        wikipediaTitle: 'Pichi üñëm',
+    },
+    {
+        name: 'Alexhelios',
+        parentID: 'kleopatra',
+        semiMajorAxisKm: 678,
+        orbitalPeriodDays: 2.32,
+        diameterKm: 8.9,
+        wikipediaTitle: '216 Kleopatra',
+    },
+    {
+        name: 'Cleoselene',
+        parentID: 'kleopatra',
+        semiMajorAxisKm: 454,
+        orbitalPeriodDays: 1.24,
+        diameterKm: 6.9,
+        wikipediaTitle: '216 Kleopatra',
+    },
+    {
+        // Only roughly known: Wikipedia gives about 90 km and about 20
+        // hours, from Galileo's 1993 flyby.
+        name: 'Dactyl',
+        parentID: 'ida',
+        semiMajorAxisKm: 90,
+        orbitalPeriodDays: 0.83,
+        diameterKm: 1.4,
+        wikipediaTitle: 'Dactyl (moon)',
+    },
 ];
 
 // For moons with no listed radius: typical of the dark, captured irregular
 // moons that make up nearly all of them.
 const ASSUMED_ALBEDO = 0.04;
-// km^3 kg^-1 s^-2, for mass = GM / G.
-const G = 6.6743e-20;
 const KM_PER_AU = 149_597_870.7;
-
-async function fetchWithRetries(url, options) {
-    for (let attempt = 0; ; attempt++) {
-        try {
-            const response = await fetch(url, options);
-            if (!response.ok) {
-                throw new Error(`HTTP ${response.status}`);
-            }
-            return await response.json();
-        } catch (error) {
-            if (attempt >= 3) {
-                throw error;
-            }
-            await new Promise((resolve) =>
-                setTimeout(resolve, 2000 * (attempt + 1)),
-            );
-        }
-    }
-}
-
-async function horizons(params) {
-    const query = new URLSearchParams({ format: 'json', ...params });
-    return (await fetchWithRetries(`${API}?${query}`)).result;
-}
 
 // Every named moon in Horizons' body list whose parent is on the map, as
 // { name, horizonsId, parentID, center }.
@@ -226,11 +383,14 @@ function moonParent(id) {
             ? undefined
             : { parentID, center: `500@${id[0]}99` };
     }
-    // Minor-planet satellites: 1 + the primary's 8-digit number.
+    // Minor-planet satellites: 1 + the system's 8-digit id.
     if (/^1\d{8}$/.test(id)) {
-        const parentID = SMALL_BODY_PARENTS[Number(id.slice(1))];
+        const parentID =
+            SMALL_BODY_PARENTS[
+                Number(id.slice(1)) - HORIZONS_MINOR_PLANET_OFFSET
+            ];
         return parentID
-            ? { parentID, center: `500@9${id.slice(1)}` }
+            ? { parentID, center: `500@9${id.slice(1)}`, minorPlanetMoon: true }
             : undefined;
     }
     return undefined;
@@ -239,46 +399,25 @@ function moonParent(id) {
 // One moon's orbit and physical data from Horizons, or undefined (with a
 // warning) if Horizons has no ephemeris for it at EPOCH_JD.
 async function fetchMoon(moon) {
-    const text = await horizons({
-        COMMAND: `'${moon.horizonsId}'`,
-        OBJ_DATA: 'YES',
-        MAKE_EPHEM: 'YES',
-        EPHEM_TYPE: 'ELEMENTS',
-        CENTER: `'${moon.center}'`,
-        REF_PLANE: 'ECLIPTIC',
-        REF_SYSTEM: 'J2000',
-        OUT_UNITS: 'AU-D',
-        CSV_FORMAT: 'YES',
-        TLIST: `'${EPOCH_JD}'`,
-    });
-    const row = text.match(/\$\$SOE\s*([^\n]*)/)?.[1];
-    if (!row) {
-        console.warn(`Skipping ${moon.name}: no elements at ${EPOCH_JD}`);
+    const { text, orbit } = await fetchElements(moon.horizonsId, moon.center);
+    if (!orbit) {
+        console.warn(`Skipping ${moon.name}: no elements from Horizons`);
         return undefined;
     }
-    // CSV columns: JDTDB, date, EC, QR, IN, OM, W, Tp, N, MA, TA, A, AD, PR.
-    const cells = row.split(',').map((cell) => cell.trim());
-    // Past 90 degrees, the orbit runs clockwise seen from ecliptic north -
-    // see Thing.retrograde for these longitudes' convention.
-    const retrograde = +cells[4] > 90;
-    const sign = retrograde ? -1 : 1;
-    const node = +cells[5];
-    const argument = +cells[6];
-    const meanAnomaly = +cells[9];
+    if (moon.minorPlanetMoon) {
+        return {
+            name: moon.name,
+            parentID: moon.parentID,
+            ...orbit,
+            ...MINOR_PLANET_MOON_DATA[moon.name],
+        };
+    }
     const { diameterKm, diameterEstimated } = diameter(text);
     const massKg = mass(text);
     return {
         name: moon.name,
         parentID: moon.parentID,
-        orbitalPeriodDays: round(+cells[13], 8),
-        semiMajorAxisAu: round(+cells[11], 8),
-        eccentricity: round(+cells[2], 6),
-        periapsisLongitudeDeg: round(wrapDegrees(node + sign * argument), 6),
-        epochAngleDeg: round(
-            wrapDegrees(node + sign * (argument + meanAnomaly)),
-            6,
-        ),
-        ...(retrograde ? { retrograde: true } : {}),
+        ...orbit,
         ...(diameterKm !== undefined ? { diameterKm } : {}),
         ...(diameterEstimated ? { diameterEstimated: true } : {}),
         ...(massKg !== undefined ? { massKg } : {}),
@@ -306,15 +445,6 @@ function diameter(text) {
     const estimate =
         (1329 / Math.sqrt(ASSUMED_ALBEDO)) * 10 ** (-+magnitude / 5);
     return { diameterKm: round(estimate, 2), diameterEstimated: true };
-}
-
-// GM / G, from 'GM (km^3/s^2) = 0.00047574' or 'GM= 0.12' - but not from a
-// range like 'GM= 9.56 - 29.7', or a GM of 0.
-function mass(text) {
-    const gm =
-        text.match(/GM \(km\^3\/s\^2\)\s*=\s*([\d.]+(?:[Ee][+-]?\d+)?)/)?.[1] ??
-        text.match(/\bGM=\s*([\d.]+)(?!\s*-)/)?.[1];
-    return gm !== undefined && +gm > 0 ? round(+gm / G, 3) : undefined;
 }
 
 // Each moon's Wikipedia article title, or undefined where none is found:
@@ -387,14 +517,6 @@ async function wikipediaTitles(moons) {
     });
 }
 
-function wrapDegrees(degrees) {
-    return ((degrees % 360) + 360) % 360;
-}
-
-function round(value, significantDigits) {
-    return Number(value.toPrecision(significantDigits));
-}
-
 async function main() {
     const listed = await listMoons();
     console.log(`${listed.length} named moons to fetch from Horizons`);
@@ -415,11 +537,17 @@ async function main() {
             wikipediaTitle,
         }),
     );
-    const titles = await wikipediaTitles(fetched);
+    // Only for the moons that don't have a title yet (from
+    // MINOR_PLANET_MOON_DATA).
+    const untitled = fetched.filter((moon) => !moon.wikipediaTitle);
+    const titles = await wikipediaTitles(untitled);
     const moons = [
-        ...fetched.map((moon, i) =>
-            titles[i] ? { ...moon, wikipediaTitle: titles[i] } : moon,
-        ),
+        ...fetched.map((moon) => {
+            const i = untitled.indexOf(moon);
+            return i >= 0 && titles[i]
+                ? { ...moon, wikipediaTitle: titles[i] }
+                : moon;
+        }),
         ...manual,
     ];
 

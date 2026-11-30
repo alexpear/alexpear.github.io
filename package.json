@@ -96,6 +96,7 @@
     "openspacemap": "open visuals/spacemap/spacemap.html",
     "fetchspacecraft": "node visuals/spacemap/scripts/fetchSpacecraft.mjs",
     "fetchmoons": "node visuals/spacemap/scripts/fetchMoons.mjs && npm run prettierwrite",
+    "fetchsmallbodies": "node visuals/spacemap/scripts/fetchSmallBodies.mjs && npm run prettierwrite",
     "buildblockscout": "tsc -p games/blockscout && browserify games/blockscout/dist/blockscout.js -o games/blockscout/dist/bundle.js",
     "openblockscout": "open games/blockscout/blockscout.html",
     "buildspoilerfree": "tsc -p spoilerfree/tsconfig.json && browserify spoilerfree/dist/*.js -o spoilerfree/bundle/spoilerfree.bundle.js",

@@ -78,6 +78,13 @@ export interface GeneratedMoon {
     wikipediaTitle?: string;
 }
 
+// An asteroid or comet as scripts/fetchSmallBodies.mjs writes it to
+// smallBodyData.ts: orbiting Sol, with the same fields as a GeneratedMoon.
+export interface GeneratedSmallBody extends GeneratedMoon {
+    kind: 'asteroid' | 'comet';
+    aliases?: string[];
+}
+
 // Lagrange points render as a "+", since they aren't physical objects;
 // everything else renders as a solid circle.
 export type ThingKind =

@@ -13,6 +13,7 @@ import {
 import { RESIDENTS, SPACECRAFT } from './spacecraft';
 import { SPACECRAFT_PHASES } from './spacecraftData';
 import { GENERATED_MOONS } from './moonData';
+import { GENERATED_SMALL_BODIES } from './smallBodyData';
 import {
     Body,
     HelioVector,
@@ -74,6 +75,8 @@ export const KM_PER_AU = 149_597_870.7;
 // The color of every moon from moonData.ts: nearly all small, dark,
 // captured irregular moons, with no color data of their own.
 const GENERATED_MOON_COLOR = '#9c968c';
+// Likewise for every asteroid and comet from smallBodyData.ts.
+const GENERATED_SMALL_BODY_COLOR = GENERATED_MOON_COLOR;
 
 // Low Earth orbit's ceiling, as a radius from Earth's center: its mean
 // radius plus 2,000 km up, as in SpaceMap's EARTH_ORBIT_BANDS. A spacecraft
@@ -95,14 +98,17 @@ function toFixedEcliptic(vector: Vector): Point3D {
 // Turns a display name into a Thing.id: lowercase, alphanumeric runs joined
 // by single hyphens, no leading/trailing hyphen. Handles names toLowerCase()
 // alone can't, eg lagrange()'s "Sol–Earth L1" (en dash + space) -> "sol-earth-l1".
-// Apostrophes are dropped rather than hyphenated, so "Halley's Comet" ->
-// "halleys-comet", not "halley-s-comet".
+// Apostrophes (and the ʻokina) are dropped rather than hyphenated, so
+// "Halley's Comet" -> "halleys-comet", not "halley-s-comet". Accents are
+// dropped too: "Manwë" -> "manwe", "ǂKá̦gára" -> "kagara".
 function slugify(name: string): string {
     if (name.startsWith('G!kún')) return 'gkunhomdima';
 
     return name
+        .normalize('NFD')
+        .replace(/[̀-ͯ]/g, '')
         .toLowerCase()
-        .replace(/['’]/g, '')
+        .replace(/['’ʻʼ]/g, '')
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-+|-+$/g, '');
 }
@@ -1303,6 +1309,14 @@ export class Thing {
             // collinear on the map too.
             things.push(
                 earth.lagrange(luna, lagrangeNumber, Body.Earth, Body.Moon),
+            );
+        }
+        // Every other named asteroid and comet in Wikipedia's List of Solar
+        // System objects by size, from scripts/fetchSmallBodies.mjs - before
+        // the generated moons, some of which orbit these.
+        for (const body of GENERATED_SMALL_BODIES) {
+            things.push(
+                new Thing({ ...body, colorHex: GENERATED_SMALL_BODY_COLOR }),
             );
         }
         // Every other named moon, from scripts/fetchMoons.mjs. Its fields
