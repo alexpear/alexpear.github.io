@@ -23,7 +23,7 @@ const RADIUS_PX: Record<ThingKind, number> = {
     star: 10,
     planet: 6,
     moon: 3,
-    asteroid: 4,
+    asteroid: 2,
     comet: 3,
     spacecraft: 3,
     lagrangePoint: 4,
