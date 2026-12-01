@@ -628,6 +628,26 @@ export function SpaceMap({ config }: Props): JSX.Element {
             orbitWorldBounds(selectedThing, config.date, toWorld),
         [selectedThing, config.date, toWorld],
     );
+    // How far out the selected Thing's lowest satellite on the map (see
+    // satelliteReachAu) gets, in AU - or undefined if it has none. For the
+    // menu's Zoom in button. Memoized for the same reason as
+    // selectedOrbitBounds: Jupiter alone has dozens of moons to check.
+    const selectedLowestSatelliteReachAu = React.useMemo(() => {
+        if (!selectedThing) {
+            return undefined;
+        }
+        let lowest: number | undefined;
+        for (const thing of displayedThings) {
+            const reach = satelliteReachAu(thing, selectedThing, config.date);
+            if (
+                reach !== undefined &&
+                (lowest === undefined || reach < lowest)
+            ) {
+                lowest = reach;
+            }
+        }
+        return lowest;
+    }, [selectedThing, displayedThings, config.date]);
 
     const searchResults = React.useMemo(
         () => searchThings(searchQuery, config.date),
@@ -873,12 +893,14 @@ export function SpaceMap({ config }: Props): JSX.Element {
         );
     }
 
-    // The menu's zoom button for `thing`, or undefined if it gets none.
-    // Only planets, moons and asteroids get one. While the view is framed on
-    // its orbit (as picking it from search leaves it - see selectThing),
-    // it zooms in until the Thing's own disk nearly fills the uncovered
-    // area, showing any satellites in low orbit around it; at any other
-    // view, it frames that orbit (around Sol, or the planet a moon orbits).
+    // The menu's zoom button for the selected Thing, `thing`, or undefined
+    // if it gets none. Only planets, moons and asteroids get one. While the
+    // view is framed on its orbit (as picking it from search leaves it - see
+    // selectThing), it zooms in on the Thing until the whole orbit of its
+    // lowest satellite on the map, natural or artificial, fills
+    // ORBIT_FRAME_FILL of the uncovered area - or, with no satellites, its
+    // own disk does. At any other view, it frames the Thing's own orbit
+    // (around Sol, or the planet a moon orbits).
     function zoomButtonFor(
         thing: Thing,
     ): { label: string; onClick: () => void } | undefined {
@@ -901,16 +923,23 @@ export function SpaceMap({ config }: Props): JSX.Element {
             };
         }
         const worldPoint = thingWorldPoints.get(thing.id);
-        if (thing.diameterKm === undefined || !worldPoint) {
+        // Across the lowest satellite's orbit, else across the Thing itself.
+        // (Never narrower than the Thing, in case a satellite's apoapsis is
+        // somehow inside it.)
+        const widthAu = Math.max(
+            2 * (selectedLowestSatelliteReachAu ?? 0),
+            (thing.diameterKm ?? 0) / KM_PER_AU,
+        );
+        if (widthAu === 0 || !worldPoint) {
             return undefined;
         }
-        const diameterWorld = (thing.diameterKm / KM_PER_AU) * framing.scale;
+        const widthWorld = widthAu * framing.scale;
         return {
             label: 'Zoom in',
             onClick: () =>
                 animateView(
                     worldPoint,
-                    zoomToFit(diameterWorld, diameterWorld),
+                    zoomToFit(widthWorld, widthWorld),
                     uncoveredAnchor,
                 ),
         };
@@ -1813,6 +1842,44 @@ function orbitWorldBounds(
         bounds.maxY = Math.max(bounds.maxY, y);
     }
     return bounds;
+}
+
+// If `satellite` orbits `parent` at `date`, the farthest it gets from it, in
+// AU: its apoapsis distance. Else undefined - including for a Lagrange point
+// (a location, not a satellite) and for a spacecraft that's only flying by.
+// Planned paths (eg a transfer still to come) don't count either: only the
+// ellipse a spacecraft is on at `date`.
+function satelliteReachAu(
+    satellite: Thing,
+    parent: Thing,
+    date: Date,
+): number | undefined {
+    if (satellite.kind === 'lagrangePoint' || satellite === parent) {
+        return undefined;
+    }
+    if (satellite.phases) {
+        const phase = satellite.phaseAt(date);
+        return phase?.type === 'ellipse' && phase.parentID === parent.id
+            ? phase.semiMajorAxisAu * (1 + phase.eccentricity)
+            : undefined;
+    }
+    if (satellite.parentID !== parent.id) {
+        return undefined;
+    }
+    if (satellite.semiMajorAxisAu !== undefined) {
+        return satellite.semiMajorAxisAu * (1 + satellite.eccentricity);
+    }
+    // Luna, placed by astronomy-engine rather than a fixed ellipse: measured
+    // off its traced orbit instead.
+    const center = parent.position(date);
+    let farthest = 0;
+    for (const point of satellite.orbitPath(date, 90)) {
+        farthest = Math.max(
+            farthest,
+            Math.hypot(point.x - center.x, point.y - center.y),
+        );
+    }
+    return farthest;
 }
 
 // Sub-pixel precision finer than this is invisible, and rounding keeps the
